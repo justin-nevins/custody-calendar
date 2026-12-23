@@ -225,7 +225,9 @@ function computeSchedule(c){
       else { const p=par[i]; let k=i-1; for(;k>=j;k--){ if(src[k]!==0)break; par[k]=p; } movedByRule.add(k+1); }
     }
   }
-  const limitH=(+c.limit||21)*24; let movedH=0;
+  // Day limit: only whole days over the limit count. Hours under a full day stay with the parent, so a stretch is
+  // over the limit (and the rule moves days) only when it is at least one full day longer than the limit.
+  const limitH=(+c.limit||21)*24, overH=limitH+24; let movedH=0;
   if(c.mode==='cap'){
     let i=0;
     while(i<N){
@@ -233,7 +235,7 @@ function computeSchedule(c){
       const e=i;
       if(inWeekly(t0+s*HOUR))continue; // the local schedule is not under the rule
       let ex=e-s-limitH; if(ex<=0)continue;
-      ex=Math.ceil(ex/24)*24; const other=3-p;
+      ex=Math.floor(ex/24)*24; if(ex<=0)continue; const other=3-p;
       const isHol=k=>src[k]>0||src[k]===-2; // periods and make-up days are not taken by the limit rule
       const take=k=>{par[k]=other;src[k]=-1;ex--;movedH++};
       let j=e-1; while(ex>0&&j>=s&&!isHol(j)){take(j);j--}
@@ -257,10 +259,10 @@ function computeSchedule(c){
     const ex=exchanges.filter(x=>x.t>=a&&x.t<b).length;
     const runs=segs.filter(sg=>sg.e>a&&sg.s<b);
     const lm=Math.max(0,...runs.filter(r=>r.p==='M').map(r=>r.h)), lf=Math.max(0,...runs.filter(r=>r.p==='F').map(r=>r.h));
-    const over=segs.filter(sg=>sg.h>limitH&&sg.s>=a&&sg.s<b);
+    const over=segs.filter(sg=>sg.h>=overH&&sg.s>=a&&sg.s<b);
     summary.push({y,mDays:mh/24,fDays:fh/24,ex,lm:lm/24,lf:lf/24,over,moved:moved/24,made:made/24});
   }
-  const over=segs.filter(sg=>sg.h>limitH);
+  const over=segs.filter(sg=>sg.h>=overH);
   const days={};
   for(let t=utc(y0,1,1);t<t1;t=addD(t,1)){
     const i0=Math.round((t-t0)/HOUR); let m=0,f=0,hol=false,cap=false,mk=false,first=null,firstH=0,second=null; const cnt={};

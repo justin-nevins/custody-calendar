@@ -60,6 +60,31 @@ jobs:
             if(!(shift.shiftDays>0)) { console.error("shift mode shifted nothing"); process.exit(1); }
             console.log("make-up modes ok: made", fixed.madeDays, "days; shift", shift.shiftDays, "days");
           '
+      - name: Day limit moves whole days only and never takes holiday time
+        run: |
+          node -e '
+            const E=require("./engine.js"); const H=E.HOUR, D=24*H;
+            const fail=m=>{ console.error("FAIL", m); process.exit(1); };
+            const holidays={}; for(const id of ["mothers","fathers","thanksus","prexmas","xmasper","nyper"]){ const h=E.CAT.find(x=>x.id===id); holidays[id]={on:true,...(h.plan||{who:"motherOdd",before:0,after:0,start:"00:00",end:"24:00"}),...(E.PLANSET[id]||{}),dates:"",applies:"both"}; }
+            const st=(mode,makeup,start)=>({v:5,parents:{M:{role:"mother"},F:{role:"father"}},children:[],pbd:{M:{},F:{}},regular:{on:true,pattern:"21,11",first:"father",xtime:"12:00"},phase:{begins:"date",ldDate:"2027-01-01",weeklyOn:false,weekAnchor:"2026-12-28",weeksPerCycle:2,weekly:{rows:E.WEEKLY_PLAN}},holidays,customs:[],vacations:{list:[],recurring:[]},changes:[],cal:{start:start||"2027-01-01",years:start?10:2,limit:21,mode,makeup:makeup||"none"}});
+            const at=s=>E.parseDate(s.slice(0,10))+E.parseHours(s.slice(11))*H;
+            const cap=E.build(st("cap")).result, none=E.build(st("none")).result;
+            const lim=cap.exchanges.filter(x=>x.kind==="limit").map(x=>E.ymd(x.t)+" "+E.hm(x.t)+" "+x.from+">"+x.to);
+            // Holiday after the block: mother 04-18-2027 12:00 to 05-10-2027 10:00 is 21 days 22 hours, so nothing moves.
+            const apr=cap.segs.find(s=>s.s===at("2027-04-18 12:00")); if(!apr||apr.p!=="M"||apr.h!==21*24+22) fail("April-May 2027 stretch should stay 21 d 22 h: "+JSON.stringify(apr));
+            // Holidays at both ends: Thanksgiving to Pre-Christmas is 31 days, so the father has the 10 regular days before Pre-Christmas.
+            const dec=cap.segs.find(s=>s.s===at("2027-12-08 10:00")); if(!dec||dec.p!=="F"||dec.e!==at("2027-12-18 10:00")) fail("December 2027 should give the father 12-08 to 12-18: "+JSON.stringify(dec));
+            // Holiday before the block: New Year period plus the block is 23 days 2 hours, so 2 days move and the father starts 01-18-2028 12:00.
+            if(!lim.includes("2028-01-18 12:00 M>F")) fail("January 2028 should move 2 days: "+lim.join(", "));
+            if(lim.length!==2) fail("expected 2 day-limit exchanges in 2027-2028, got "+lim.join(", "));
+            // Over-limit list counts whole days only.
+            const ov=none.over.map(s=>Math.round(s.h/24*10)/10); if(ov.length!==2||!ov.includes(31)||!ov.includes(23.1)) fail("mark-only over list should be the 31 and 23.1 day stretches: "+ov);
+            // Holiday days are never taken.
+            for(const [k,d] of Object.entries(none.days)){ if(d.hol&&cap.days[k]&&!cap.days[k].hol) fail("holiday time taken on "+k); }
+            // Thirty years, every make-up choice: no stretch a full day over 21.
+            for(const makeup of ["none","fixed","shift"]) for(const s of makeup==="shift"?["2027-01-01"]:["2027-01-01","2037-01-01","2047-01-01"]){ const r=E.build(st("cap",makeup,s)).result; if(r.over.length) fail(makeup+" from "+s+": "+r.over.length+" stretch(es) a full day over 21"); const ld=r.segs.filter(g=>!r.inLocal(g.s)); if(ld.some(g=>g.h>=22*24)) fail(makeup+" from "+s+": long distance stretch of 22 days or more"); }
+            console.log("day limit ok:", lim.join(", "));
+          '
       - name: Vacations count toward make-up when set
         run: |
           node -e '
